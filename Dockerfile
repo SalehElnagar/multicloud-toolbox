@@ -84,6 +84,7 @@ RUN --network=none --mount=from=downloads,source=/downloads,target=/downloads \
     /bin/bash /build/image/install.sh "${TARGETARCH}"
 
 COPY LICENSE /usr/local/share/licenses/multicloud-toolbox/project/LICENSE
+COPY image/google/build-gke.sh /usr/local/share/multicloud-toolbox/google/build-gke.sh
 COPY --from=go-tools-build /out/ /
 COPY --from=aws-build /opt/aws-cli /opt/aws-cli
 COPY --from=aws-build /usr/local/share/licenses/multicloud-toolbox/aws/ /usr/local/share/licenses/multicloud-toolbox/aws/
