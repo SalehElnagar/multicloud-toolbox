@@ -1,6 +1,11 @@
 name: Toolbox release
 
 on:
+  pull_request:
+    paths:
+      - 'release/**'
+      - 'tests/test_sbom_binding.py'
+      - '.github/workflows/release.yml'
   push:
     tags: ['v*']
 
@@ -17,8 +22,8 @@ concurrency:
 
 jobs:
   validate-ref:
-    name: Validate release tag and revision
-    if: github.event.created && !github.event.deleted
+    name: Validate build revision
+    if: github.event_name == 'pull_request' || (github.event.created && !github.event.deleted)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -27,7 +32,10 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify attestation binding rules
+        run: python3 tests/test_sbom_binding.py
       - name: Require a stable SemVer tag from main
+        if: github.event_name == 'push'
         run: |
           version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           if [[ "$GITHUB_REF_TYPE" != tag || ! "$GITHUB_REF_NAME" =~ $version_pattern || ${#GITHUB_REF_NAME} -gt 118 ]]; then
@@ -102,6 +110,7 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
       - name: Upload tested OCI archive and source parts
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-${{ matrix.arch }}
@@ -115,6 +124,7 @@ jobs:
           overwrite: true
 
   candidate:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     name: Publish tested candidate
     needs: build-test-scan
     runs-on: ubuntu-24.04
@@ -172,6 +182,7 @@ jobs:
         run: bash release/publish.sh candidate "$NAMESPACE" "$REPOSITORY" "$RUNNER_TEMP/release"
 
   stable:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     name: Promote after pilot approval
     needs: candidate
     runs-on: ubuntu-24.04

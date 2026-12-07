@@ -36,6 +36,7 @@ def download(asset, destination):
             "180",
             "--retry",
             "2",
+            "--retry-all-errors",
             "--output",
             str(output),
             url,

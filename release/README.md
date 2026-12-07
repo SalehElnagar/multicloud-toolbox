@@ -2,6 +2,8 @@
 
 The `Toolbox release` workflow builds a candidate from a protected `vX.Y.Z` Git tag. The first `release` environment approval authorizes publication of source and the signed candidate. The second approval promotes that digest to the immutable Docker Hub version tag after the host checks and field pilot.
 
+Changes to the release scripts or this workflow run a read-only pull request rehearsal on both native architectures. It exercises the same build, scan, source collection and receipt generation as a tag. The pull request retains audit evidence and skips registry publishing, signing, and uploading the image archive. Check both rehearsal jobs before creating a protected version tag.
+
 ## Configure release access
 
 1. Verify the GitHub `main` and `v*` rules, required `release` reviewers, disabled administrative bypass, and the environment's tag-only policy. The sole maintainer can approve each job for a solo repository. A repository with a second maintainer can enable prevention of self-review. Confirm both architecture checks pass for the reviewed commit. [Repository setup](../infra/README.md)
