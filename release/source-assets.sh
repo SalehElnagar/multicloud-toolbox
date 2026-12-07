@@ -29,25 +29,44 @@ oci_blob() {
 }
 
 extract_sbom() {
-  local archive=$1 platform=$2 attestation=$3 out=$4 blob
+  local archive=$1 platform=$2 attestation=$3 out=$4 layer blob size outer_bound
+  local manifest_type=application/vnd.oci.image.manifest.v1+json
+  oci_blob "$archive" "$platform" "$work/platform-manifest.json"
+  jq -es --arg mt "$manifest_type" '
+    length == 1 and (.[0] | .schemaVersion == 2 and .mediaType == $mt and (has("artifactType") | not)
+      and .config.mediaType == "application/vnd.oci.image.config.v1+json" and (.layers | type == "array"))
+  ' "$work/platform-manifest.json" >/dev/null || fail "Invalid platform image manifest for $platform"
   oci_blob "$archive" "$attestation" "$out/oci-attestation.json"
-  blob=$(jq -er --arg platform "$platform" '
-    select(.subject == null or .subject.digest == $platform)
-    | select(any(.layers[]; (.annotations["in-toto.io/predicate-type"] // "")
-      | startswith("https://slsa.dev/provenance/")))
+  layer=$(jq -ers --arg platform "$platform" --arg mt "$manifest_type" \
+    --argjson target_size "$(wc -c < "$work/platform-manifest.json")" '
+    select(length == 1) | .[0]
+    | select(.schemaVersion == 2 and .mediaType == $mt)
+    | has("subject") as $outer
+    | select(if $outer then
+        .artifactType == "application/vnd.docker.attestation.manifest.v1+json"
+        and .subject.mediaType == $mt and .subject.digest == $platform and .subject.size == $target_size
+      else has("artifactType") | not end)
+    | select(any(.layers[]; .mediaType == "application/vnd.in-toto+json"
+      and ((.annotations["in-toto.io/predicate-type"] // "") | startswith("https://slsa.dev/provenance/"))))
     | [.layers[] | select(.mediaType == "application/vnd.in-toto+json"
       and .annotations["in-toto.io/predicate-type"] == "https://spdx.dev/Document")]
-    | select(length == 1) | .[0].digest
-  ' "$out/oci-attestation.json") || fail "Expected one SPDX attestation and SLSA provenance for $platform"
+    | select(length == 1) | .[0] | select(.size | type == "number" and . > 0 and . == floor)
+    | [.digest, .size, $outer] | @tsv
+  ' "$out/oci-attestation.json") || fail "Invalid attestation manifest, subject or layers for $platform"
+  IFS=$'\t' read -r blob size outer_bound <<< "$layer"
   oci_blob "$archive" "$blob" "$out/platform.spdx.intoto.json"
-  jq -eS --arg platform "${platform#sha256:}" '
-    select(._type == "https://in-toto.io/Statement/v1" or ._type == "https://in-toto.io/Statement/v0.1")
+  [[ $(wc -c < "$out/platform.spdx.intoto.json") -eq $size ]] || fail "Incorrect SPDX layer size"
+  # Unnamed BuildKit exports can bind the statement solely through the OCI artifact subject.
+  jq -neS --arg platform "${platform#sha256:}" --argjson outer "$outer_bound" '
+    first(inputs) as $statement | select(isempty(inputs)) | $statement
+    | select(._type == "https://in-toto.io/Statement/v1" or ._type == "https://in-toto.io/Statement/v0.1")
     | select(.predicateType == "https://spdx.dev/Document")
-    | select((.subject | length) > 0 and all(.subject[]; .digest.sha256 == $platform))
+    | select(.subject | type == "array" and (length > 0 or $outer) and all(.[]; .digest.sha256 == $platform))
     | .predicate | select(.SPDXID == "SPDXRef-DOCUMENT" and (.spdxVersion | startswith("SPDX-"))
-      and (.packages | length) > 0)
-  ' "$out/platform.spdx.intoto.json" > "$out/platform.spdx.json" ||
+      and (.packages | type == "array" and length > 0))
+  ' "$out/platform.spdx.intoto.json" > "$work/platform.spdx.json" ||
     fail "SPDX subject or document does not match tested platform $platform"
+  mv "$work/platform.spdx.json" "$out/platform.spdx.json"
 }
 
 pack_source() {
