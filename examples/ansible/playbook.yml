@@ -1,0 +1,11 @@
+---
+- name: Write a local toolbox message
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Write the message
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/message.txt"
+        content: "hello from the toolbox\n"
+        mode: '0644'

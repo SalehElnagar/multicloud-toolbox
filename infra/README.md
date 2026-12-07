@@ -4,6 +4,8 @@
 
 ## Validate locally
 
+From the repository root, run `make build test-infra` to use the toolbox’s own Terraform and Bicep. Provider installation needs network access. The tests use mock providers and synthetic settings. The runner sends only tracked configuration inputs into the container.
+
 ```sh
 terraform -chdir=infra/terraform fmt -check -recursive
 terraform -chdir=infra/terraform init -backend=false -lockfile=readonly
