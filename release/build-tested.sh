@@ -54,7 +54,9 @@ cleanup() {
 }
 trap cleanup EXIT
 registry=127.0.0.1:5000
-curl --fail --silent --show-error --retry-connrefused --retry 10 "http://$registry/v2/" >/dev/null
+# A just-published Docker port may accept and close a connection before the registry listens.
+curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
+  --connect-timeout 2 --max-time 4 "http://$registry/v2/" >/dev/null
 
 # Test the same image manifest and layers that will be copied from the archive to Docker Hub.
 local_image="$registry/toolbox"
