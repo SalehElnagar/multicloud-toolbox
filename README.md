@@ -2,7 +2,7 @@
 
 Run Azure, AWS, Google Cloud, infrastructure, Kubernetes, and security commands from the same Linux container on your laptop and in CI. Start an interactive Bash session or pass a tool and its arguments directly to Docker. The default user is unprivileged. Local review needs a Docker runtime and a checkout. Cloud sign-in is optional.
 
-**Release status.** The source is available for evaluation. The first Docker Hub candidate is held by the [security scan](SECURITY.md#initial-candidate-scan) and [component distribution review](docs/distribution.md).
+**Release status.** Build from source to evaluate this candidate. Docker Hub publication requires the signed release workflow, a passing scan of both architectures and review of the actual distribution materials. [Security results](SECURITY.md) · [Distribution evidence](docs/distribution.md)
 
 ## Run from source
 
@@ -42,6 +42,21 @@ docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp \
   --mount "type=bind,source=$PWD,target=/workspace,readonly" \
   multicloud-toolbox:dev bash -c 'helm template demo /workspace/examples/helm > /output/rendered.yaml'
 ```
+
+## Packaged tools
+
+Several tools are downstream builds. AWS CLI uses a patched urllib3 dependency, and the Azure and Google cloud clients include updated HTTP and Python packaging components. Gitleaks, kubectl, Azure kubelogin, the GKE credential plugin, and OpenTofu are built with pinned dependency updates. The source, modifications and verification scope are documented alongside the build. [AWS](image/aws/COMPATIBILITY.md) · [Azure](image/azure/NOTICE.md) · [Google Cloud](image/google/NOTICE.md) · [Go tools](image/go-tools/README.md)
+
+## Cache Bicep for offline use
+
+The first invocation of `bicep` or a default `az bicep build` downloads Bicep 0.49.2 from Microsoft's GitHub release. The launcher verifies the architecture, size and SHA-256 and stores the executable in your user cache. The first run needs network access. Use the same named volume across containers to retain it:
+
+```sh
+docker run --rm --mount type=volume,src=mct-bicep-cache,dst=/home/toolbox/.cache multicloud-toolbox:dev bicep --version
+docker run --rm --network none --mount type=volume,src=mct-bicep-cache,dst=/home/toolbox/.cache multicloud-toolbox:dev bicep --version
+```
+
+Use separate caches for different user IDs. For a custom numeric UID, set `HOME` to a writable directory and set `XDG_CACHE_HOME` to an absolute directory owned by that UID. [Pinned Bicep downloads](image/bicep/artifacts.tsv)
 
 ## Choose a workflow
 

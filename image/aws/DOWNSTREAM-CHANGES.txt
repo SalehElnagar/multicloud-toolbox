@@ -1,0 +1,13 @@
+This distribution builds AWS CLI 2.43.3 from the upstream source release.
+multicloud-toolbox modifies pyproject.toml before building its AWS CLI wheel.
+The patch replaces the upstream urllib3 dependency range with an exact pin to
+urllib3 2.8.0 to include security fixes. AWS CLI 2.43.3 declares support up to
+urllib3 2.6.3. The patch raises the minimum Python version to 3.10 to match
+the dependency. The image uses Python 3.12.
+
+urllib3 2.8.0 changes TLS handling for HTTPS proxies. See the upstream release
+notes for details on destination and proxy certificate handling.
+
+Upstream source: https://github.com/aws/aws-cli/tree/2.43.3
+urllib3 release notes: https://github.com/urllib3/urllib3/releases/tag/2.8.0
+Patch in the multicloud-toolbox source: image/aws/urllib3-2.8.0.patch

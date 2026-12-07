@@ -1,0 +1,4 @@
+name	version	architecture	kind	url	sha256	member
+gke-plugin-source	b501ae55ece88511bfb26bc0cd4fe828a857fa8d	all	source	https://codeload.github.com/kubernetes/cloud-provider-gcp/tar.gz/b501ae55ece88511bfb26bc0cd4fe828a857fa8d	3b30bc4be6599525b1a038eda195137ef6c913b9451f0804f10c6b6bc9dec683	-
+requests	2.34.2	all	wheel	https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl	2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0	-
+urllib3	2.8.0	all	wheel	https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl	0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3	-

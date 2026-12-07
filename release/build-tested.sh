@@ -6,6 +6,8 @@ machine=$2
 bundle=$3
 test "$(uname -m)" = "$machine"
 mkdir -p "$bundle"
+materials="$bundle/materials"
+mkdir "$materials"
 
 case "$arch" in
   amd64)
@@ -43,7 +45,14 @@ index_digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{
 registry_name=toolbox-release-registry
 docker run --detach --name "$registry_name" --publish 127.0.0.1:5000:5000 \
   docker.io/library/registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
-trap 'docker rm --force "$registry_name" >/dev/null' EXIT
+go_container=
+cleanup() {
+  if [[ -n "$go_container" ]]; then
+    docker rm "$go_container" >/dev/null
+  fi
+  docker rm --force "$registry_name" >/dev/null
+}
+trap cleanup EXIT
 registry=127.0.0.1:5000
 curl --fail --silent --show-error --retry-connrefused --retry 10 "http://$registry/v2/" >/dev/null
 
@@ -62,45 +71,119 @@ attestation_digest=$(jq -er --arg digest "$platform_digest" '
     and .annotations["vnd.docker.reference.digest"] == $digest)]
   | select(length == 1) | .[0].digest | select(test("^sha256:[a-f0-9]{64}$"))
 ' "$bundle/index.json")
-skopeo inspect --raw --tls-verify=false "docker://$local_image@$attestation_digest" \
-  | jq -e '[.layers[].annotations["in-toto.io/predicate-type"]] as $types
-    | ($types | index("https://spdx.dev/Document") != null)
-      and ($types | any(startswith("https://slsa.dev/provenance/")))' >/dev/null
+bash release/source-assets.sh extract-spdx "$bundle/image.tar" "$platform_digest" "$attestation_digest" "$materials"
+spdx="$materials/platform.spdx.json"
+spdx_sha=$(sha256sum "$spdx" | cut -d ' ' -f 1)
+archive_sha=$(sha256sum "$bundle/image.tar" | cut -d ' ' -f 1)
+jq -n --arg arch "$arch" --arg commit "$git_commit" --arg index "$index_digest" \
+  --arg platform "$platform_digest" --arg attestation "$attestation_digest" \
+  --arg archive_sha "$archive_sha" --arg spdx_sha "$spdx_sha" \
+  '{arch:$arch, commit:$commit, index:$index, platform:$platform, attestation:$attestation,
+    archive_sha:$archive_sha, spdx_sha:$spdx_sha}' > "$materials/tested-image.json"
 
 tested_image="$local_image@$platform_digest"
 docker pull --platform "linux/$arch" "$tested_image"
 test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tested_image")" = "linux/$arch"
 bash tests/run.sh "$tested_image"
 
+scan_failed=0
 "$bundle/trivy" image --image-src docker --scanners vuln --timeout 10m \
-  --format json --output "$bundle/trivy.json" "$tested_image"
+  --format json --output "$bundle/trivy.json" "$tested_image" || scan_failed=1
 "$bundle/trivy" image --image-src docker --scanners vuln --timeout 10m \
-  --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --exit-on-eol 1 "$tested_image"
+  --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --exit-on-eol 1 "$tested_image" || scan_failed=1
+
+tested_id=$(docker image inspect --format '{{.Id}}' "$tested_image")
+launcher=/usr/local/share/multicloud-toolbox/bicep/bicep
+launcher_sha=$(sha256sum image/bicep/bicep | cut -d ' ' -f 1)
+docker run --rm --pull=never --read-only --network=none --user 0 --entrypoint /bin/bash \
+  "$tested_id" -euc '
+    test "$(readlink -f /usr/local/bin/bicep)" = "$1"
+    test "$(find / -xdev -name bicep -type f)" = "$1"
+    test ! -e /home/toolbox/.cache/multicloud-toolbox/bicep
+    test ! -e /root/.cache/multicloud-toolbox/bicep
+    printf "%s  %s\n" "$2" "$1" | sha256sum --check
+  ' -- "$launcher" "$launcher_sha"
+jq -n --arg launcher "$launcher" --arg sha256 "$launcher_sha" \
+  '{launcher:$launcher, sha256:$sha256, preinstalled_binary:false}' > "$materials/bicep-launcher.json"
 
 base_image=$(awk '$1 == "FROM" && $3 == "AS" && $4 == "ubuntu" {print $2}' Dockerfile)
-[[ "$base_image" =~ @sha256:[a-f0-9]{64}$ ]]
+go_image=$(awk '$1 == "FROM" && $4 == "AS" && $5 == "go-base" {print $3}' Dockerfile)
+[[ "$base_image" =~ @sha256:[a-f0-9]{64}$ && "$go_image" =~ @sha256:[a-f0-9]{64}$ ]]
 docker pull --platform "linux/$arch" "$base_image"
-python3 licensing/collect-ubuntu-source.py "$tested_image" "$bundle/ubuntu-source" \
+docker pull --platform "linux/$arch" "$go_image"
+go_container=$(docker create --platform "linux/$arch" "$go_image" /bin/true)
+docker cp "$go_container:/usr/local/go" "$bundle/go-sdk"
+"$bundle/go-sdk/bin/go" version
+
+collect_failed=0
+run_collector() {
+  local name=$1
+  shift
+  if ! "$@"; then
+    echo "::error::$name source and notice collection failed. See the redistribution evidence artifact."
+    collect_failed=1
+  fi
+}
+run_collector Ubuntu python3 licensing/collect-ubuntu-source.py "$tested_id" "$materials/ubuntu" \
   --base-image "$base_image" --fallback-snapshot 20261120T000000Z
-jq -e '.downloads_verified and (.base_image_id | test("^sha256:[a-f0-9]{64}$"))
-  and (.base_packages | length > 0) and (.missing_ubuntu_sources | length == 0)
-  and (.missing_package_copyright | length == 0)' "$bundle/ubuntu-source/ubuntu-source.json" >/dev/null
-source_archive="$bundle/ubuntu-source-$arch.tar.gz"
-tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner \
-  -C "$bundle/ubuntu-source" -czf "$source_archive" .
-source_sha=$(sha256sum "$source_archive" | cut -d ' ' -f 1)
-archive_sha=$(sha256sum "$bundle/image.tar" | cut -d ' ' -f 1)
-jq -n --arg arch "$arch" --arg commit "$git_commit" --arg index "$index_digest" \
-  --arg platform "$platform_digest" --arg attestation "$attestation_digest" \
-  --arg archive_sha "$archive_sha" --arg source_sha "$source_sha" \
-  '{arch:$arch, commit:$commit, index:$index, platform:$platform, attestation:$attestation,
-    archive_sha:$archive_sha, ubuntu_source_sha:$source_sha}' \
-  > "$bundle/receipt.json"
+run_collector Bundled python3 licensing/collect-bundled-source.py "$tested_id" "$materials/bundled" --sbom "$spdx"
+run_collector Go python3 licensing/go_components.py "$tested_id" "$materials/go" \
+  --cache "$bundle/go-source-cache" --go "$bundle/go-sdk/bin/go"
+
+# Keep each collector report available even when scans or collection block the build.
+test "$collect_failed" -eq 0
+jq -e --arg image "$tested_id" --arg arch "$arch" '
+  .image_id == $image and .architecture == $arch and .downloads_verified == true
+  and (.base_image_id | test("^sha256:[a-f0-9]{64}$")) and (.base_packages | length > 0)
+  and .missing_ubuntu_sources == [] and .missing_package_copyright == []
+' "$materials/ubuntu/ubuntu-source.json" >/dev/null
+jq -e --arg image "$tested_id" --arg arch "$arch" --arg spdx "$spdx_sha" '
+  .image_id == $image and .architecture == $arch and .sbom_sha256 == $spdx
+  and .downloads_verified == true and all(.issues[]; .severity == "review")
+' "$materials/bundled/manifest.json" >/dev/null
+jq -e --arg image "$tested_id" '
+  .image == $image and .technical_complete == true and all(.issues[]; .severity == "review")
+' "$materials/go/manifest.json" >/dev/null
+
+# IDs collapse equivalent decisions across architectures while retaining the reports.
+python3 - "$materials" <<'SOURCE_REVIEW'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+issues = {}
+for collector in ("bundled", "go"):
+    for finding in json.loads((root / collector / "manifest.json").read_text())["issues"]:
+        item = {
+            "collector": collector,
+            "component": finding["component"],
+            "detail": finding["detail"],
+        }
+        key = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
+        issues[key] = {"id": key, **item}
+(root / "review-issues.json").write_text(json.dumps(list(issues.values()), indent=2, sort_keys=True) + "\n")
+SOURCE_REVIEW
+
+if (( scan_failed )); then
+  echo "::error::Trivy did not pass the release gate. See the vulnerability report."
+  exit 1
+fi
+
+jq --slurpfile issues "$materials/review-issues.json" '.review_issues = $issues[0]' \
+  "$materials/tested-image.json" > "$bundle/receipt.json"
+bash release/source-assets.sh pack "$materials" "$bundle" "$(git log -1 --format=%ct)"
+receipt_sha=$(sha256sum "$bundle/receipt.json" | cut -d ' ' -f 1)
+printf 'sha256:%s\n' "$receipt_sha" > "$bundle/receipt-digest.txt"
 {
   echo "### Tested image ($arch)"
   echo
   echo "- Image manifest \`$platform_digest\`"
   echo "- OCI index \`$index_digest\`"
   echo "- SBOM and provenance manifest \`$attestation_digest\`"
-  echo "- Verified Ubuntu source archive SHA-256 \`$source_sha\`"
+  echo "- SPDX SHA-256 \`$spdx_sha\`"
+  echo "- Platform receipt \`sha256:$receipt_sha\`"
+  echo "- Source archive SHA-256 \`$(jq -r '.source_archive.sha256' "$bundle/receipt.json")\`"
+  echo "- Redistribution decisions \`$(jq 'length' "$materials/review-issues.json")\`"
 } >> "$GITHUB_STEP_SUMMARY"

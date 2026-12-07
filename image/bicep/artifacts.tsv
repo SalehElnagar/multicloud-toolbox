@@ -1,0 +1,3 @@
+version	architecture	url	sha256	size
+0.49.2	amd64	https://github.com/Azure/bicep/releases/download/v0.49.2/bicep-linux-x64	0ab9de90c2493f206f8281bae74f9ee2d5ed3605548dab1adf41fef185e1f7c5	124059770
+0.49.2	arm64	https://github.com/Azure/bicep/releases/download/v0.49.2/bicep-linux-arm64	48d8f152bd78c8848a41a07ac2d12b573306d9329fc961a85354a98a95cc275e	118882803

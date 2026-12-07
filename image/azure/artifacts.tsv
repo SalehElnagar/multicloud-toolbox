@@ -1,0 +1,9 @@
+name	version	architecture	kind	url	sha256	member
+cryptography	50.0.2	amd64	wheel	https://files.pythonhosted.org/packages/1a/f1/b474e930c4d910328780e3940da76f5aa5cbc48ce1fc14e44d239d9ea9db/cryptography-50.0.2-cp311-abi3-manylinux_2_28_x86_64.whl	4061c0079120205fb760c58acab6443e217307dcf05e3702cf970e0689972856	-
+cryptography	50.0.2	arm64	wheel	https://files.pythonhosted.org/packages/38/6b/61a3f8d8c5e1e49a6cddccafc4015cc1c0021360ab0acb4080e7a423644a/cryptography-50.0.2-cp311-abi3-manylinux_2_28_aarch64.whl	f9f6143a8c75945eb960d9eb98905a441394abfa24afaae239d514ffb2586480	-
+oauthlib	4.0.1	all	wheel	https://files.pythonhosted.org/packages/df/ef/3b8adde1b32a6f540758bff734d3442c621734c83708e5f02b0ba2f43b84/oauthlib-4.0.1-py3-none-any.whl	498a298876e996301950a5b053d12c31628bb7b895db03666430c69ce182eb61	-
+pyOpenSSL	26.5.1	all	wheel	https://files.pythonhosted.org/packages/7b/8e/39d2bdd0bf6fb2c454cecacfeeb593f38e3f082d6516d41de72f10b05f37/pyopenssl-26.5.1-py3-none-any.whl	4bac4bdf7c4a8004318afbf6291b0a67da0ac5c83c70a277215cd7a846f5df1c	-
+semver	3.1.3	all	wheel	https://files.pythonhosted.org/packages/6c/9b/62a54478970a9a56b08cef0fb95d8fd1ae22f4859565bcb3fea0395ed92d/semver-3.1.3-py3-none-any.whl	3d0612c1d1e7fd52371329f466b0de4a84ffb57fc082b546b9d90657ce77b835	-
+urllib3	2.8.0	all	wheel	https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl	0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3	-
+pip	26.3	all	wheel	https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl	f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13	-
+setuptools	81.0.0	all	wheel	https://files.pythonhosted.org/packages/e1/e3/c164c88b2e5ce7b24d667b9bd83589cf4f3520d97cad01534cd3c4f55fdb/setuptools-81.0.0-py3-none-any.whl	fdd925d5c5d9f62e4b74b30d6dd7828ce236fd6ed998a08d81de62ce5a6310d6	-
