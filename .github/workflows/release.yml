@@ -43,7 +43,7 @@ jobs:
     name: Build, test and scan (${{ matrix.arch }})
     needs: validate-ref
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -82,14 +82,33 @@ jobs:
           path: ${{ runner.temp }}/tested/trivy.json
           retention-days: 30
           if-no-files-found: ignore
-      - name: Upload tested OCI archive and receipt
+      - name: Upload redistribution evidence and blockers
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: redistribution-evidence-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/tested/receipt.json
+            ${{ runner.temp }}/tested/receipt-digest.txt
+            ${{ runner.temp }}/tested/materials/tested-image.json
+            ${{ runner.temp }}/tested/materials/platform.spdx.json
+            ${{ runner.temp }}/tested/materials/platform.spdx.intoto.json
+            ${{ runner.temp }}/tested/materials/ubuntu/ubuntu-source.json
+            ${{ runner.temp }}/tested/materials/bundled/manifest.json
+            ${{ runner.temp }}/tested/materials/bundled/installed.json
+            ${{ runner.temp }}/tested/materials/go/manifest.json
+            ${{ runner.temp }}/tested/materials/bicep-launcher.json
+            ${{ runner.temp }}/tested/materials/review-issues.json
+          retention-days: 30
+          if-no-files-found: ignore
+      - name: Upload tested OCI archive and source parts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/tested/image.tar
             ${{ runner.temp }}/tested/receipt.json
-            ${{ runner.temp }}/tested/ubuntu-source-*.tar.gz
+            ${{ runner.temp }}/tested/toolbox-source-*.tar.gz.part-*
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -131,7 +150,7 @@ jobs:
         with:
           name: tested-arm64
           path: ${{ runner.temp }}/release/arm64
-      - name: Publish and verify exact Ubuntu corresponding source
+      - name: Verify redistribution review and publish source and notices
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -176,7 +195,7 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.6
-      - name: Verify public corresponding source before promotion
+      - name: Verify public source and notices before promotion
         env:
           SOURCE_RECEIPT_DIGEST: ${{ needs.candidate.outputs.source_receipt_digest }}
         run: bash release/source-assets.sh verify "$SOURCE_RECEIPT_DIGEST"

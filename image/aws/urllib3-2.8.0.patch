@@ -1,0 +1,31 @@
+diff --git a/pyproject.toml b/pyproject.toml
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -13,7 +13,8 @@ authors = [
+ ]
+ license = { file = "LICENSE.txt" }
+ readme = "README.rst"
+-requires-python = ">=3.9"
++# The multicloud-toolbox urllib3 pin requires Python 3.10 or newer.
++requires-python = ">=3.10"
+ classifiers = [
+     "Development Status :: 5 - Production/Stable",
+     "Intended Audience :: Developers",
+@@ -23,7 +24,6 @@ classifiers = [
+     "Programming Language :: Python",
+     'Programming Language :: Python :: 3 :: Only',
+     "Programming Language :: Python :: 3",
+-    "Programming Language :: Python :: 3.9",
+     "Programming Language :: Python :: 3.10",
+     "Programming Language :: Python :: 3.11",
+     'Programming Language :: Python :: 3.12',
+@@ -44,7 +44,8 @@ dependencies = [
+     "awscrt==0.38.1",
+     "python-dateutil>=2.1,<=2.9.0",
+     "jmespath>=0.7.1,<1.1.0",
+-    "urllib3>=1.25.4,<=2.6.3",
++    # Modified by multicloud-toolbox to use its tested urllib3 security update.
++    "urllib3==2.8.0",
+     "wcwidth<0.3.0",
+ ]
+ dynamic = ["version"]

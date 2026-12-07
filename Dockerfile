@@ -26,24 +26,42 @@ RUN --mount=type=bind,source=image/download.py,target=/build/download.py \
     --mount=type=bind,source=image/artifacts.tsv,target=/build/artifacts.tsv \
     python3 /build/download.py "${TARGETARCH}" /build/artifacts.tsv /downloads
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS gitleaks-build
+FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go-base
 ARG TARGETARCH
 WORKDIR /src
 ENV CGO_ENABLED=0 \
     GOOS=linux \
     GOFLAGS=-mod=readonly \
+    GOWORK=off \
     GOPROXY=https://proxy.golang.org \
     GOSUMDB=sum.golang.org \
     GOTOOLCHAIN=local \
     GOTELEMETRY=off
-RUN --mount=from=downloads,source=/downloads/gitleaks,target=/tmp/gitleaks.tar.gz \
-    tar -xf /tmp/gitleaks.tar.gz --strip-components=1 \
-    && sha256sum go.mod go.sum > .module-files.sha256 \
-    && go mod download \
-    && go mod verify \
-    && sha256sum -c .module-files.sha256
-RUN --network=none --mount=type=bind,source=image/build-gitleaks.sh,target=/build/gitleaks.sh \
-    GOARCH="${TARGETARCH}" /bin/bash /build/gitleaks.sh
+
+FROM go-base AS go-tools-build
+COPY image/go-tools/ /build/go-tools/
+RUN --mount=from=downloads,source=/downloads,target=/downloads \
+    bash /build/go-tools/build.sh prepare
+RUN --network=none GOARCH="${TARGETARCH}" bash /build/go-tools/build.sh compile
+
+FROM runtime-base AS azure-downloads
+ARG TARGETARCH
+RUN --mount=type=bind,source=image/download.py,target=/build/download.py \
+    --mount=type=bind,source=image/azure/artifacts.tsv,target=/build/artifacts.tsv \
+    python3 /build/download.py "${TARGETARCH}" /build/artifacts.tsv /downloads
+
+FROM runtime-base AS google-downloads
+ARG TARGETARCH
+RUN --mount=type=bind,source=image/download.py,target=/build/download.py \
+    --mount=type=bind,source=image/google/artifacts.tsv,target=/build/artifacts.tsv \
+    python3 /build/download.py "${TARGETARCH}" /build/artifacts.tsv /downloads
+
+FROM go-base AS google-build
+WORKDIR /src/google
+COPY image/google/build-gke.sh image/google/gke-dependencies.patch image/google/crc32c.go /build/google/
+RUN --mount=from=google-downloads,source=/downloads,target=/downloads \
+    bash /build/google/build-gke.sh prepare /downloads
+RUN --network=none GOARCH="${TARGETARCH}" bash /build/google/build-gke.sh build /out/google
 
 FROM runtime-base AS aws-downloads
 ARG TARGETARCH
@@ -59,23 +77,27 @@ RUN --network=none --mount=from=aws-downloads,source=/downloads,target=/download
 FROM runtime-base
 ARG TARGETARCH
 RUN --network=none --mount=from=downloads,source=/downloads,target=/downloads \
+    --mount=from=azure-downloads,source=/downloads,target=/azure-downloads \
+    --mount=from=google-downloads,source=/downloads,target=/google-downloads \
+    --mount=from=google-build,source=/out/google,target=/google-build \
     --mount=type=bind,source=image,target=/build/image \
     /bin/bash /build/image/install.sh "${TARGETARCH}"
 
-COPY --from=gitleaks-build /out/gitleaks /usr/local/bin/gitleaks
-COPY --from=gitleaks-build /out/licenses/ /usr/local/share/licenses/multicloud-toolbox/gitleaks/
-COPY --from=gitleaks-build /out/gitleaks-build.txt /usr/local/share/multicloud-toolbox/gitleaks-build.txt
+COPY LICENSE /usr/local/share/licenses/multicloud-toolbox/project/LICENSE
+COPY image/google/build-gke.sh /usr/local/share/multicloud-toolbox/google/build-gke.sh
+COPY --from=go-tools-build /out/ /
 COPY --from=aws-build /opt/aws-cli /opt/aws-cli
 COPY --from=aws-build /usr/local/share/licenses/multicloud-toolbox/aws/ /usr/local/share/licenses/multicloud-toolbox/aws/
 RUN ln -s /opt/aws-cli/bin/aws /opt/aws-cli/bin/aws_completer /usr/local/bin/ \
     && groupmod --new-name toolbox ubuntu \
     && usermod --login toolbox --home /home/toolbox --comment 'Toolbox user' --groups '' ubuntu \
     && rm -rf /home/ubuntu \
-    && install -d -o toolbox -g toolbox -m 0700 /home/toolbox \
+    && install -d -o toolbox -g toolbox -m 0700 /home/toolbox /home/toolbox/.cache \
     && install -d -o toolbox -g toolbox -m 0755 /workspace
 
 ENV HOME=/home/toolbox \
     LANG=C.UTF-8 \
+    AZURE_BICEP_CHECK_VERSION=false \
     AZURE_BICEP_USE_BINARY_FROM_PATH=true \
     AZURE_CORE_COLLECT_TELEMETRY=no \
     CHECKPOINT_DISABLE=1 \

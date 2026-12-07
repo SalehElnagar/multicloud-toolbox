@@ -33,6 +33,34 @@ printf 'Checking the default non-root user and writable home\n'
 # shellcheck disable=SC2016
 run_image sh -ec 'test "$(id -u)" -ne 0 && test -w "$HOME"'
 
+check_provider() {
+  local fixture=$1 interpreter=$2
+  docker run --rm --pull=never --network=none \
+    --mount "type=bind,source=$repo_root/$fixture,target=/tmp/toolbox-check,readonly" \
+    "$image" "$interpreter" /tmp/toolbox-check
+}
+
+printf 'Checking patched provider clients offline\n'
+check_provider image/azure/smoke-test.sh bash
+check_provider image/google/smoke.sh bash
+check_provider image/google/test-http.py python3
+check_provider image/aws/check-compatibility.py /opt/aws-cli/bin/python
+
+docker run --rm --pull=never --network=none \
+  --mount "type=bind,source=$repo_root/image/bicep,target=/test,readonly" \
+  "$image" /usr/bin/python3 -IB /test/test_launcher.py
+
+printf 'Checking Bicep first use and warming its verified user cache\n'
+if run_image bicep --version > "$scratch/no-network.log" 2>&1; then
+  echo 'The first Bicep invocation unexpectedly succeeded with an empty cache and networking disabled' >&2
+  exit 1
+fi
+mkdir "$scratch/bicep-cache"
+docker run --rm --pull=never --user "$(id -u):$(id -g)" --env HOME=/tmp \
+  --env XDG_CACHE_HOME=/cache --env DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bicep-extract \
+  --mount "type=bind,source=$scratch/bicep-cache,target=/cache" \
+  "$image" bicep --version
+
 printf 'checking a writable mount\n' > "$scratch/from-host.txt"
 for path in \
   examples/terraform/main.tf \
@@ -52,6 +80,7 @@ done
 docker run --rm --pull=never --network=none \
   --user "$(id -u):$(id -g)" \
   --mount "type=bind,source=$scratch,target=/workspace with spaces" \
+  --env 'XDG_CACHE_HOME=/workspace with spaces/bicep-cache' \
   --workdir '/workspace with spaces' \
   "$image" bash tests/in-container.sh "$(id -u):$(id -g)"
 

@@ -20,4 +20,10 @@ On December 6, 2026 (Toronto), Trivy 0.77.0 scanned the assembled Linux ARM64 an
 | kubectl and Azure kubelogin | 5 |
 | Google Cloud CRC helper and GKE auth plugin | 2 |
 
-The initial ARM64 image had one Critical and 66 High findings. Rebuilding Gitleaks 8.30.1 with Go 1.27.4 and adopting Helm 4.3.3 removed the Critical and 25 High rows. Both architectures passed the functional suite after the changes. The current image remains a source-build candidate for evaluation. Re-run the assembled-image scan when vendor packages or advisory data change. No findings were suppressed.
+The initial ARM64 image had one Critical and 66 High findings. Rebuilding Gitleaks 8.30.1 with Go 1.27.4 and adopting Helm 4.3.3 removed the Critical and 25 High rows. Both architectures passed the functional suite after the changes. That image was retained as the baseline for public-release preparation. Re-run the assembled-image scan when vendor packages or advisory data change. No findings were suppressed.
+
+## Public-release preparation
+
+Using the same December 7 01:06 UTC advisory database, Trivy 0.77.0 reported zero High or Critical findings with listed fixes on both Linux architectures in the first full-image remediation rehearsal. Independently inspecting the installed Google Cloud SDK also found older HTTP libraries used at runtime by BigQuery and gsutil that were absent from that scan. The public candidate updates those libraries and exercises their HTTPS behavior against a local test endpoint. The release workflow scans the exact bytes that will be published using its current database.
+
+Several tools carry downstream dependency patches. The build records those changes and preserves source and notice material for review. First-use Bicep is downloaded and verified by the user’s container. A public release requires sign-off on its exact platform receipts. A green code check alone does not publish an image.

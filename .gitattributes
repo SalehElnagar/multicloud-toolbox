@@ -2,3 +2,5 @@
 *.ps1 text eol=crlf
 *.sig binary
 *.png binary
+# A unified diff prefixes original tab-indented context with a space.
+*.patch whitespace=-space-before-tab

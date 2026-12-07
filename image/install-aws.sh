@@ -5,6 +5,7 @@ temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
 mkdir "$temporary/source"
 tar -xf /downloads/aws-source -C "$temporary/source" --strip-components=1
+git -C "$temporary/source" apply /build/image/aws/urllib3-2.8.0.patch
 
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 export PIP_NO_CACHE_DIR=1
@@ -28,3 +29,5 @@ python3 -m venv /opt/aws-cli
 /opt/aws-cli/bin/python -m pip check
 install -Dm 0644 "$temporary/source/LICENSE.txt" \
     /usr/local/share/licenses/multicloud-toolbox/aws/LICENSE.txt
+install -Dm 0644 /build/image/aws/DOWNSTREAM-CHANGES.txt \
+    /usr/local/share/licenses/multicloud-toolbox/aws/DOWNSTREAM-CHANGES.txt

@@ -1,0 +1,98 @@
+#!/usr/bin/python3 -I
+"""Run the release-pinned Bicep CLI from the invoking user's verified cache."""
+
+import csv
+import fcntl
+import hashlib
+import os
+import platform
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+
+def platform_asset():
+    architecture = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    if sys.platform != "linux" or architecture is None:
+        raise ValueError(f"unsupported platform {sys.platform}/{platform.machine()}")
+    manifest = Path(__file__).resolve().with_name("artifacts.tsv")
+    with manifest.open(newline="") as rows:
+        matches = [row for row in csv.DictReader(rows, delimiter="\t")
+                   if row["architecture"] == architecture]
+    if len(matches) != 1:
+        raise ValueError(f"expected one release pin for {architecture} in {manifest}")
+    return matches[0]
+
+
+def cache_directory(asset):
+    configured_cache = os.environ.get("XDG_CACHE_HOME")
+    root = Path(configured_cache) if configured_cache else Path.home() / ".cache"
+    if not root.is_absolute():
+        raise ValueError("XDG_CACHE_HOME must identify an absolute, writable directory")
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    cache_mode = root.stat()
+    if cache_mode.st_uid not in (0, os.getuid()) or cache_mode.st_mode & 0o022:
+        raise ValueError(f"choose a private, user-writable XDG_CACHE_HOME: {root}")
+    for part in ("multicloud-toolbox", "bicep", asset["version"], asset["architecture"]):
+        root = root / part
+        root.mkdir(mode=0o700, exist_ok=True)
+        attributes = root.lstat()
+        if (not stat.S_ISDIR(attributes.st_mode) or attributes.st_uid != os.getuid()
+                or attributes.st_mode & 0o022):
+            raise ValueError(f"expected a user-owned directory without shared write access: {root}")
+    return root
+
+
+def verified(path, asset):
+    try:
+        attributes = path.lstat()
+    except FileNotFoundError:
+        return False
+    if (not stat.S_ISREG(attributes.st_mode) or attributes.st_uid != os.getuid()
+            or attributes.st_mode & 0o022 or attributes.st_size != int(asset["size"])):
+        return False
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest() == asset["sha256"]
+
+
+def download(executable, asset):
+    print(f"Downloading Bicep {asset['version']} from {asset['url']}", file=sys.stderr)
+    # The installation lock makes one staging file sufficient, including after interruption.
+    partial = executable.with_name(".download")
+    partial.unlink(missing_ok=True)
+    try:
+        descriptor = os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            subprocess.run([
+                "curl", "--disable", "--fail", "--silent", "--show-error", "--location",
+                "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20",
+                "--max-time", "180", "--max-filesize", asset["size"], "--", asset["url"],
+            ], stdout=stream, check=True)
+        if not verified(partial, asset):
+            raise ValueError(f"download failed the size or SHA-256 check for Bicep {asset['version']}")
+        partial.chmod(0o700)
+        partial.replace(executable)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def main():
+    asset = platform_asset()
+    directory = cache_directory(asset)
+    executable = directory / "bicep"
+    if not verified(executable, asset):
+        with (directory / ".install.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not verified(executable, asset):
+                download(executable, asset)
+    # Arbitrary container UIDs can supply a writable XDG cache even when HOME is inaccessible.
+    os.environ.setdefault("DOTNET_BUNDLE_EXTRACT_BASE_DIR", str(directory / "dotnet"))
+    os.execv(executable, [str(executable), *sys.argv[1:]])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"bicep launcher: {error}")
