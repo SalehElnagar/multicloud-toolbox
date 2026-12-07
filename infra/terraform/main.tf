@@ -15,6 +15,19 @@ data "github_user" "release_maintainer" {
   username = each.key
 }
 
+data "github_user" "operator" {
+  count = var.github_owner_is_organization ? 0 : 1
+
+  username = ""
+}
+
+data "github_organization" "owner" {
+  count = var.github_owner_is_organization ? 1 : 0
+
+  name         = var.github_owner
+  summary_only = true
+}
+
 resource "github_repository" "toolbox" {
   name                   = var.github_repository_name
   description            = local.project_description
@@ -28,6 +41,16 @@ resource "github_repository" "toolbox" {
 
   lifecycle {
     prevent_destroy = true
+
+    # GitHub's personal repository create API uses the authenticated account.
+    precondition {
+      condition = var.github_owner_is_organization ? (
+        lower(data.github_organization.owner[0].login) == lower(var.github_owner)
+        ) : (
+        lower(data.github_user.operator[0].login) == lower(var.github_owner)
+      )
+      error_message = "The current credentials must match the configured personal repository owner, or the configured owner must be an existing GitHub organization."
+    }
   }
 }
 

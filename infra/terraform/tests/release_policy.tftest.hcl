@@ -3,12 +3,24 @@ mock_provider "github" {
 
   mock_data "github_user" {
     defaults = {
-      id = "1001"
+      id    = "1001"
+      login = "SalehElnagar"
     }
   }
 }
 
 mock_provider "docker" {}
+
+run "reject_personal_repository_creation_under_other_login" {
+  command = plan
+
+  override_data {
+    target = data.github_user.operator[0]
+    values = { login = "different-personal-owner" }
+  }
+
+  expect_failures = [github_repository.toolbox]
+}
 
 run "solo_owner_can_approve_protected_releases" {
   command = plan

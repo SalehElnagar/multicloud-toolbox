@@ -4,6 +4,12 @@ variable "github_owner" {
   default     = "SalehElnagar"
 }
 
+variable "github_owner_is_organization" {
+  description = "Set true only when managing the repository under a GitHub organization."
+  type        = bool
+  default     = false
+}
+
 variable "github_repository_name" {
   description = "Name of the public GitHub repository."
   type        = string
